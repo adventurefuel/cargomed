@@ -14,6 +14,7 @@ const LANES={
   dental:{name:'Dental + optical',say:'Crowns, bridges, implants and impressions, office to lab, same day.',how:'Case box stays closed and flat, handed to a named person. Frames and lenses ride the same way.'},
   rx:{name:'Prescriptions',say:'Pharmacy to patient, clinic or facility.',how:'Tamper-evident bag, locked storage, signature at the door.'},
   lab:{name:'Lab specimens',say:'Clinic to lab, on a clock.',how:'Cooler with a temperature reading at pickup and drop-off. Bloodborne-pathogens training required to carry.',cold:true,bbp:true},
+  vet:{name:'Pet prescriptions',say:'Vet clinic to the pet owner\'s door, same day.',how:'The clinic seals it. We never open, repack or relabel. No one home means it goes back to the clinic the same day.'},
   supply:{name:'Medical supplies',say:'Equipment and stock to offices and facilities.',how:'Counted at pickup, counted again at the door.'},
   docs:{name:'Records + documents',say:'Charts, films and signed paperwork.',how:'Sealed envelope, locked storage, never left at a desk.'}
 };

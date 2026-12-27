@@ -110,7 +110,7 @@ begin
   if not staff and (select s.doc->>'open' from public.settings s where s.id = 'main') = 'false' then raise exception 'We aren''t taking new pickups right now.'; end if;
   if m.role = 'driver' then raise exception 'Drivers can''t request pickups.'; end if;
   if m.email is null and (select count(*) from public.runs r where r.doc->>'web' = 'true' and r.updated_at > now() - interval '1 hour') >= 40 then raise exception 'Too many requests right now. Please call us.'; end if;
-  if coalesce(p->>'service','') not in ('dental','rx','lab','supply','docs') then raise exception 'Pick what we''re moving.'; end if;
+  if coalesce(p->>'service','') not in ('dental','rx','lab','vet','supply','docs') then raise exception 'Pick what we''re moving.'; end if;
   if private.txt(p->'from','name',120) = '' or private.txt(p->'from','street',160) = '' then raise exception 'Fill in where we pick up.'; end if;
   if private.txt(p->'to','name',120) = '' or private.txt(p->'to','street',160) = '' then raise exception 'Fill in where it goes.'; end if;
   if private.txt(p,'what',200) = '' then raise exception 'Say what it is.'; end if;
@@ -138,11 +138,25 @@ begin
   if r is null then return 'This run is no longer here.'; end if;
   if not staff and coalesce(r->>'driverId','') is distinct from m.driver_id then return 'This run isn''t yours.'; end if;
   i := array_position(flow, r->>'status');
-  if i is null then return 'This run was cancelled.'; end if;
-  if array_position(flow, p_to) is distinct from i + 1 then return format('This run is at "%s". Steps can''t be skipped.', labels[i]); end if;
-  who := coalesce(nullif(m.name,''), initcap(m.role));
+  if i is null then return 'This run is already finished.'; end if;
   cnt := coalesce(private.num(d->>'count'), 0)::int; temp := private.num(d->>'temp'); seal := upper(private.txt(d,'seal',30)); nm := private.txt(d,'name',80); ph := private.txt(d,'photo',200);
+  who := coalesce(nullif(m.name,''), initcap(m.role));
 
+  -- nobody could sign, so it goes back sealed, the same day
+  if p_to = 'returned' then
+    if r->>'status' <> 'at_drop' then return 'You can only return it from the drop-off.'; end if;
+    if seal is distinct from r->>'seal' then return 'That doesn''t match the seal recorded at pickup. Check the bag and call dispatch.'; end if;
+    if cnt is distinct from (r->>'count')::int then return format('We picked up %s. Count again.', r->>'count'); end if;
+    if r->>'cold' = 'true' and (temp is null or temp not between 36 and 46) then return 'Cooler is outside 36 to 46°F. Call dispatch before you hand it back.'; end if;
+    if nm = '' then return 'Type the name of the person taking it back.'; end if;
+    if coalesce(d->>'sig','') !~ '^M[MLC0-9 .\-]{10,}$' or length(d->>'sig') > 8000 then return 'Get their signature.'; end if;
+    r := r || jsonb_build_object('status','returned','leg',null,'problem','','returnedTo',nm,'returnSig',d->>'sig'); note := nm || ', seal matched';
+    if r->>'cold' = 'true' then r := r || jsonb_build_object('temp2', temp); note := note || format(', cooler %s°F', temp); end if;
+    r := private.log(p_id, r, 'returned', who, note);
+    update public.runs set doc = r where id = p_id;
+    return '';
+  end if;
+  if array_position(flow, p_to) is distinct from i + 1 then return format('This run is at "%s". Steps can''t be skipped.', labels[i]); end if;
   if p_to = 'assigned' then
     if not staff then return 'Only dispatch can assign runs.'; end if;
     select x.doc into drv from public.drivers x where x.id = d->>'driverId';
@@ -198,7 +212,7 @@ begin
   who := coalesce(nullif(m.name,''), initcap(m.role));
   if p_act = 'problem' then
     if not staff and coalesce(r->>'driverId','') is distinct from m.driver_id then return 'This run isn''t yours.'; end if;
-    if r->>'status' in ('closed','cancelled') then return 'This run is already finished.'; end if;
+    if r->>'status' in ('closed','cancelled','returned') then return 'This run is already finished.'; end if;
     if t = '' then return 'Say what''s wrong.'; end if;
     r := private.log(p_id, r || jsonb_build_object('problem', t), 'problem', who, t);
   elsif not staff then return 'Only dispatch can do that.';
@@ -283,7 +297,7 @@ create policy staff_read on public.run_events for select to authenticated using 
 -- runs have no insert, update or delete for anybody: only the functions above can touch them
 create policy see_runs on public.runs for select to authenticated using ((select private.is_staff()) or client_id = (select private.my_client()) or driver_id = (select private.my_driver()));
 create policy own_account on public.clients for select to authenticated using (id = (select private.my_client()) or (select private.my_driver()) is not null
-  and exists (select 1 from public.runs r where r.client_id = clients.id and r.driver_id = (select private.my_driver()) and r.status not in ('closed','cancelled')));
+  and exists (select 1 from public.runs r where r.client_id = clients.id and r.driver_id = (select private.my_driver()) and r.status not in ('closed','cancelled','returned')));
 create policy own_file on public.drivers for select to authenticated using (id = (select private.my_driver()));
 
 -- keep at least one owner, so nobody locks everybody out

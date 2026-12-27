@@ -130,3 +130,6 @@ dialog{border:0;padding:0;background:var(--cream);color:var(--ink);width:min(600
 .fb img{height:auto}footer a.txt{display:inline-block;color:var(--ink)}
 [data-contact] a{color:var(--blue);font-weight:600;font-size:15px;display:inline-block;padding:5px 0}
 @media(min-width:1061px){footer .in{grid-template-columns:1.3fr 1.5fr .9fr 1fr .8fr}}
+.pets{background:var(--gold)}.pets .in{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(24px,4vw,64px);align-items:center}.pets h2{margin-top:14px}.pets .acts{margin-top:26px}.pets .acts .line{background:#fff}.pets .cta{box-shadow:5px 5px 0 var(--blue)}.pets ul{list-style:none;margin:0;padding:0;background:#fff;border:3px solid var(--ink);border-radius:22px;overflow:hidden}.pets li{padding:18px 22px;font-size:17px}.pets li+li{border-top:2px solid var(--ink)}.pets li b{display:block;font:400 26px/1.15 Anton,Impact,sans-serif;text-transform:uppercase;color:var(--blue);margin-bottom:4px}
+#lanes p .st{display:inline-block!important;margin-right:6px}
+@media(max-width:900px){.pets .in{grid-template-columns:1fr}}

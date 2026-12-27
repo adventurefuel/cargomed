@@ -1,6 +1,6 @@
 /* Cargo+Med core: custody rules and the sample data store. No screens in here. */
 /* ---------- the run: ten stages, always in this order ---------- */
-const live=r=>r.status!=='closed'&&r.status!=='cancelled';
+const live=r=>!['closed','cancelled','returned'].includes(r.status);LABEL.returned='Returned to sender';
 const onRoad=r=>live(r)&&IX[r.status]>=2;
 const FILE={license:'License copy',mvr:'Driving record',background:'Background check',drug:'Drug screen',hipaa:'HIPAA training',bbp:'Bloodborne-pathogens training',coi:'Insurance certificate (own vehicle)'};
 /* what is missing or expired in a driver's file for this kind of work */
@@ -32,6 +32,13 @@ const at=(r,s)=>(r.log||[]).find(e=>e.s===s)?.t;
 async function advance(id,to,data={},by='Dispatch'){
   const r=DB.runs[id];if(!r)return'This run is no longer here.';
   if(!SAMPLE){const{driver,...d}=data;if(driver)d.driverId=driver.id;if(to==='to_pickup'||to==='to_drop')d.dur=route(to==='to_pickup'?BASE.ll:r.from.ll,to==='to_pickup'?r.from.ll:r.to.ll).sec;const e=await API.rpc('advance_run',{p_id:id,p_to:to,d});await pull();return e}
+  if(to==='returned'){ /* nobody could sign, so it goes back sealed, the same day */
+    if(r.status!=='at_drop')return'You can only return it from the drop-off.';
+    if(String(data.seal||'').trim().toUpperCase()!==r.seal)return'That doesn\'t match the seal recorded at pickup. Check the bag and call dispatch.';
+    if(data.count!==r.count)return`We picked up ${r.count}. Count again.`;
+    if(r.cold&&!(data.temp>=COLD[0]&&data.temp<=COLD[1]))return`Cooler is outside ${COLD[0]} to ${COLD[1]}°F. Call dispatch before you hand it back.`;
+    if(!data.name)return'Type the name of the person taking it back.';if(!data.sig)return'Get their signature.';
+    await save('runs',id,{...r,status:'returned',leg:null,problem:'',returnedTo:data.name,returnSig:data.sig,...(r.cold?{temp2:data.temp}:{}),log:await addEvent(r,'returned',by,`${data.name}, seal matched${r.cold?`, cooler ${data.temp}°F`:''}`)});return''}
   if(IX[to]!==IX[r.status]+1)return`This run is at "${LABEL[r.status]}". Steps can't be skipped.`;
   const no=GATE[to](r,data);if(no)return no;
   const p={status:to};let note='';
