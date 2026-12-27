@@ -28,9 +28,10 @@ const evText=(e,p)=>JSON.stringify([p,e.s,e.t,e.by,e.note||'']);
 async function addEvent(r,s,by,note,t=Date.now()){const log=[...(r.log||[])],p=log.at(-1)?.h||'start',e={s,t,by,note:note||''};e.h=await sha(evText(e,p));log.push(e);return log}
 async function logIntact(r){let p='start';for(const e of r.log||[]){if(e.h!==await sha(evText(e,p)))return false;p=e.h}return true}
 const at=(r,s)=>(r.log||[]).find(e=>e.s===s)?.t;
-/* the only way a run moves forward */
+/* the only way a run moves forward. In the real database the server enforces all of this (advance_run); the rules here run the sample. */
 async function advance(id,to,data={},by='Dispatch'){
   const r=DB.runs[id];if(!r)return'This run is no longer here.';
+  if(!SAMPLE){const{driver,...d}=data;if(driver)d.driverId=driver.id;if(to==='to_pickup'||to==='to_drop')d.dur=route(to==='to_pickup'?BASE.ll:r.from.ll,to==='to_pickup'?r.from.ll:r.to.ll).sec;const e=await API.rpc('advance_run',{p_id:id,p_to:to,d});await pull();return e}
   if(IX[to]!==IX[r.status]+1)return`This run is at "${LABEL[r.status]}". Steps can't be skipped.`;
   const no=GATE[to](r,data);if(no)return no;
   const p={status:to};let note='';
@@ -49,13 +50,40 @@ async function advance(id,to,data={},by='Dispatch'){
 const DB={runs:{},clients:{},drivers:{},leads:{},appts:{},paper:{},past:{},settings:{}};
 let changed=()=>{};
 const list=c=>Object.values(DB[c]);
-/* SAMPLE STORE. Everything lives in this browser only (localStorage) and starts over after 8 hours.
-   To go live, replace openStore(), save() and drop() with Supabase calls. No screen touches storage directly. */
+/* Two stores behind one front. Signed in: the real database. "Try the sample": this browser only, starts over after 8 hours. */
+let SAMPLE=!API.on;try{if(sessionStorage.getItem('cm-mode')==='sample')SAMPLE=true}catch(e){}
+let ME=null,OPEN=null;const TR={},MEMBERS={};
+const staff=()=>SAMPLE||['owner','dispatch'].includes(ME?.role),isOwner=()=>SAMPLE||ME?.role==='owner';
 const KEEP='cm-sample',INBOX='cm-inbox';let born=0;
-const keep=()=>{try{localStorage.setItem(KEEP,JSON.stringify({t:born,db:DB}))}catch(e){}};
-async function save(c,id,doc){DB[c][id]=JSON.parse(JSON.stringify({...doc,id}));keep();changed(c)}
-async function drop(c,id){delete DB[c][id];keep();changed(c)}
+const keep=()=>{if(SAMPLE)try{localStorage.setItem(KEEP,JSON.stringify({t:born,db:DB}))}catch(e){}};
+async function save(c,id,doc){const d=JSON.parse(JSON.stringify({...doc,id}));
+  if(!SAMPLE){if(c==='runs')throw Error('Runs only change through the server.');
+    const no=ME?.role==='customer'?(c==='clients'?await API.rpc('update_my_account',{p:d}):c==='appts'?await API.rpc('ask_for_owner',{p:d}):'Not allowed'):(await API.put(c,{id,doc:d}),'');if(no)throw Error(no)}
+  DB[c][id]=d;keep();changed(c)}
+async function drop(c,id){if(!SAMPLE)await API.del(c,id);delete DB[c][id];keep();changed(c)}
+/* ---------- the real database: pull what changed, every few seconds ---------- */
+const SEEN={},LAST={},REAL=['runs','clients','drivers','leads','appts','paper','past','settings'];let pulling=null;
+const pull=()=>pulling||=(async()=>{try{
+  if(!ME){OPEN=await API.rpc('site_status');setPublic()}
+  else{let hit=0;await Promise.all(REAL.map(async t=>{for(;;){const R=await API.rows(t,LAST[t]);let n=0;for(const r of R)if(SEEN[t+r.id]!==r.updated_at){SEEN[t+r.id]=r.updated_at;DB[t][r.id]=r.doc;n++}hit+=n;if(R.length)LAST[t]=R.at(-1).updated_at;if(R.length<1000||!n)break}}));
+    if(!staff()){OPEN=await API.rpc('site_status');setPublic()}if(hit)changed()}
+  for(const k in TR){const r=await API.rpc('track_run',{p_code:k});if(r&&r.status+r.log.length!==TR[k].status+TR[k].log.length){TR[k]=place(r);changed()}}
+}finally{pulling=null}})();
+const setPublic=()=>{DB.settings.main={...DB.settings.main,open:OPEN.open,test:OPEN.test};for(const k in OPEN.paper)DB.paper[k]||={id:k,state:OPEN.paper[k]}};
+/* a public tracking code only knows the cities */
+const place=r=>{for(const k of['from','to'])r[k]={name:'',street:'',contact:'',...r[k],ll:CITIES[r[k].city]||BASE.ll};return r};
+async function look(code){if(DB.runs[code]||SAMPLE)return;const r=await API.rpc('track_run',{p_code:code});if(r)TR[code]=place(r)}
+async function login(){ME=null;for(const c in DB)DB[c]={};for(const k in SEEN)delete SEEN[k];for(const k in LAST)delete LAST[k];if(API.in()){try{ME=await API.rpc('whoami')}catch(e){if(e.status!==401)throw e;await API.signOut()}}await pull()}
+async function createRun(o){if(SAMPLE){const id=newId('CM-');await save('runs',id,{...o,created:Date.now(),price:null,status:'requested',log:await addEvent({},'requested',o.from.name)});return id}const id=await API.rpc('create_run',{p:o});if(ME)await pull();return id}
+async function runAct(id,act,text=''){
+  if(!SAMPLE){const e=await API.rpc('run_action',{p_id:id,p_act:act,p_text:text});await pull();return e}
+  const r=DB.runs[id];
+  if(act==='problem')await save('runs',id,{...r,problem:text,log:await addEvent(r,'problem',r.driverName,text)});
+  if(act==='clear')await save('runs',id,{...r,problem:'',log:await addEvent(r,'cleared','Dispatch','Problem cleared: '+r.problem)});
+  if(act==='cancel'){if(IX[r.status]>=4)return'It\'s already been signed for, so it can\'t be cancelled.';await save('runs',id,{...r,status:'cancelled',leg:null,log:await addEvent(r,'cancelled','Dispatch')})}
+  return''}
 async function openStore(){
+  if(!SAMPLE){await login();setInterval(()=>document.hidden||pull().catch(()=>{}),6000);return}
   let s=null;try{s=JSON.parse(localStorage.getItem(KEEP))}catch(e){}
   if(s&&Date.now()-s.t<8*36e5){born=s.t;Object.assign(DB,s.db)}else{born=Date.now();Object.assign(DB,await samples());keep()}
   /* requests made on the public pages wait here until the sample opens */
@@ -64,7 +92,7 @@ async function openStore(){
   changed();
 }
 /* two tabs side by side stay in step: dispatch in one, the driver in the other */
-addEventListener('storage',e=>{if(e.key===KEEP&&e.newValue)try{const s=JSON.parse(e.newValue);born=s.t;Object.assign(DB,s.db);changed()}catch(x){}});
+addEventListener('storage',e=>{if(SAMPLE&&e.key===KEEP&&e.newValue)try{const s=JSON.parse(e.newValue);born=s.t;Object.assign(DB,s.db);changed()}catch(x){}});
 /* samples.json keeps times as minutes from now, so they always look current */
 async function samples(json){
   const s=json||await (await fetch('samples.json')).json(),now=Date.now(),out={};

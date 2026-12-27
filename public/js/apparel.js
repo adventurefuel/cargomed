@@ -24,8 +24,9 @@ Object.assign(ACT,{
  gadd(){if(!GP.s)return $('#g-err').textContent='Pick a size first.';const o=BAG.find(b=>b.k===GP.k&&b.s===GP.s);if(o)o.q=Math.min(99,o.q+GP.q);else BAG.push({...GP});keepBag();shut();toast('Added to your order.')},
  bqty(d){const b=BAG[d.i],v=Object.fromEntries(['w-who','w-tel','w-city','w-note'].map(i=>[i,$('#'+i).value]));b.q=Math.min(99,b.q+ +d.n);if(b.q<1)BAG.splice(d.i,1);keepBag();bag();if(BAG.length)for(const i in v)$('#'+i).value=v[i]},
 });
-FORMS.wear=(f,g)=>{if(badTel(g('w-tel')))return $('#w-err').textContent='Add a 10-digit phone number.';
+FORMS.wear=async(f,g)=>{if(badTel(g('w-tel')))return $('#w-err').textContent='Add a 10-digit phone number.';
   const x=BAG.map(b=>`${b.q} × ${GEAR[b.k][0]}, ${GEAR[b.k][1]}, ${b.s}${GEAR[b.k][6]?' (crew only)':''}`),n=g('w-note');
+  if(DBON){try{await API.rpc('web_lead',{p:{name:g('w-who')+', apparel',type:'Apparel order',contact:g('w-who'),phone:g('w-tel'),city:g('w-city'),note:'Apparel order from the website: '+x.join('; ')+'.'+(n?' They said: '+n:'')}});BAG=[];keepBag();sent('An owner will call with the price and timing. You haven\'t been charged.')}catch(e){$('#w-err').textContent=e.message}return}
   if(LIVE)return mail('Apparel order from '+g('w-who'),[['Order','\n'+x.join('\n')],['Name',g('w-who')],['Phone',g('w-tel')],['City',g('w-city')],['Notes',n]]);
   park('leads',{id:newId('l-'),name:g('w-who')+', apparel',type:'Apparel order',contact:g('w-who'),phone:g('w-tel'),city:g('w-city'),stage:'Lead',value:0,next:Date.now(),notes:[{t:Date.now(),x:'Apparel order from the website: '+x.join('; ')+'.'+(n?' They said: '+n:'')}]});
   BAG=[];keepBag();sampleDone('Your order is waiting in the sample client list instead.','dispatch/clients')};
