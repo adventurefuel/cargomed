@@ -7,8 +7,10 @@ def ok(n,v):print('ok  ' if v else 'FAIL',n);er.extend([] if v else [n])
 try:
  with sync_playwright() as p:
   b=p.chromium.launch()
-  def ctx(w=1280,h=850):
-    c=b.new_context(viewport={'width':w,'height':h});c.route('**/*',lambda r:r.continue_() if 'localhost' in r.request.url or r.request.url.startswith('blob:') else r.abort());return c
+  def ctx(w=1280,h=850,sample=False):
+    c=b.new_context(viewport={'width':w,'height':h});c.route('**/*',lambda r:r.continue_() if 'localhost' in r.request.url or r.request.url.startswith('blob:') else r.abort())
+    if sample:c.route('**/js/config.js',lambda r:r.fulfill(body="const CONFIG={email:'',phone:''};",content_type='text/javascript'))
+    return c
   def page(c,u):
     q=c.new_page();q.on('pageerror',lambda e:er.append('js: '+str(e)));q.on('response',lambda r:er.append(f'{r.status} {r.url}') if r.status>=400 else 0);q.goto(U+u);q.wait_for_timeout(600);return q
   for w in(390,820,1280):
@@ -21,7 +23,7 @@ try:
       if out:q.evaluate('scrollTo(0,0)');q.screenshot(path=f"{out}/{w}{u.replace('/','_').replace('#','')}.png",full_page=True)
       q.close()
     c.close()
-  c=ctx();q=page(c,'/')
+  c=ctx(sample=True);q=page(c,'/')
   for h in q.evaluate("[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href'))"):
     if h.startswith('/#') or h.startswith('#'):ok('link '+h,q.evaluate(f"!!document.getElementById('{h.split('#')[1]}')")) if not q.evaluate(f"!!document.getElementById('{h.split('#')[1]}')") else 0
   # sample run on the homepage
@@ -60,9 +62,11 @@ try:
   q.goto(U+'/app/#owner/sales');q.wait_for_timeout(700)
   with q.expect_download() as dl:q.click('[data-act=csv]')
   ok('sales file downloads',dl.value.suggested_filename.endswith('.csv'))
-  # live mode: contact details filled in, forms open an email
-  c=ctx(390,844);c.route('**/js/config.js',lambda r:r.fulfill(body="const CONFIG={email:'a@b.co',phone:'586-555-0100'};",content_type='text/javascript'));q=page(c,'/');ok('live hides sample banner',not q.locator('.sample').count());ok('live shows contact','a@b.co' in q.inner_text('#contact'))
+  # live mode: real config: forms open an email
+  c=ctx(390,844);q=page(c,'/');ok('live hides sample banner',not q.locator('.sample').count());ok('live shows contact','586-257-6518' in q.inner_text('#contact'))
   q.click('.hero [data-act=request]');[q.fill(i,v) for i,v in(('#r-from','A'),('#r-to','B'),('#r-when','now'),('#r-who','Pat'),('#r-tel','5865550100'))];q.click('#sheetin .cta');ok('live request opens email','ONE MORE TAP' in q.inner_text('#sheetin').upper())
+  q=page(c,'/apparel.html');q.click('.gear[data-k=lanyard]');q.click('[data-act=gadd]');q.click('[data-act=bag]');q.fill('#w-who','Pat');q.fill('#w-tel','5865550100');q.click('text=Send order');ok('live apparel opens email','ONE MORE TAP' in q.inner_text('#sheetin').upper())
+  q=page(c,'/');q.fill('#p-biz','T');q.fill('#p-who','P');q.fill('#p-tel','5865550100');q.click('.pilot form .cta');ok('live pilot opens email','talktoadventurefuel@gmail.com' in q.inner_text('#sheetin'))
   b.close()
 finally:sv.kill()
 print('\n'+('ALL GOOD' if not er else 'PROBLEMS:\n'+'\n'.join(er)));sys.exit(bool(er))

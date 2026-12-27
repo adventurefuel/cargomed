@@ -1,8 +1,7 @@
-/* THE ONE FILE TO EDIT AT LAUNCH.
-   While email is empty the site runs in sample mode: requests go to the sample dispatch board
-   in the visitor's own browser, and every confirmation says so. Nothing is sent to anyone.
-   Fill in email and phone and the forms open a ready-to-send email to you instead. */
+/* Contact details for the whole site. Forms open a ready-to-send email to this address.
+   If email is emptied, the site drops back to sample mode: requests go to the sample dispatch board
+   in the visitor's own browser, and every confirmation says so. Nothing is sent to anyone. */
 const CONFIG={
-  email:'',   // e.g. 'dispatch@yourdomain.com'
-  phone:''    // e.g. '586-555-0100'
+  email:'talktoadventurefuel@gmail.com',
+  phone:'586-257-6518'
 };
